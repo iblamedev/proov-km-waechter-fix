@@ -1,24 +1,37 @@
-# analyze.py
-# Make KM-Waechter smarter. The 80% rule only warns you once a car is nearly worn. Here you find
-# which cars are most likely to break down SOON, from their history, and rank them by risk, so the
-# fleet team fixes the risky ones first.
-#
-# fleet_history.csv has one row per car (120 of them) and a "broke_down" column (1 = it later
-# broke down).
-#
-# TODO(you), with IBM Bob and pandas:
-#   1. Load fleet_history.csv.
-#   2. Find which columns actually separate the cars that broke down from those that did not.
-#      Do not assume. Compare the two groups column by column and let the numbers answer.
-#      (Total mileage and age look like the obvious answers. Check whether they really are.)
-#   3. Build a simple risk score from 0 to 100 for each car, from the columns that DO separate.
-#      No heavy machine learning needed.
-#   4. Print the cars ranked by risk, highest first.
-#   5. Write a two-line summary at the top of this file: which factors matter most, and why.
+# Summary: km_since_service, avg_daily_km, and load_factor separate cars that broke down from those that did not.
+# Total odometer_km and age_years are nearly identical across both groups and do not predict breakdowns.
 
 import pandas as pd
 
-df = pd.read_csv("fleet_history.csv")
-print(df.head())
 
-# your analysis here
+def normalize(series: pd.Series) -> pd.Series:
+    """Min-max normalize a numeric series to [0, 1]."""
+    span = series.max() - series.min()
+    if span == 0:
+        return pd.Series(0.0, index=series.index)
+    return (series - series.min()) / span
+
+
+def main() -> None:
+    df = pd.read_csv("fleet_history.csv")
+
+    numeric_cols = [c for c in df.select_dtypes(include="number").columns if c != "broke_down"]
+    print("Group means (broke_down=0 vs broke_down=1):")
+    print(df.groupby("broke_down")[numeric_cols].mean().round(2))
+    print()
+
+    # Risk score (0-100) using the three factors that actually separate breakdowns.
+    score = (
+        0.40 * normalize(df["km_since_service"])
+        + 0.35 * normalize(df["avg_daily_km"])
+        + 0.25 * normalize(df["load_factor"])
+    ) * 100
+    df["risk_score"] = score.round(1)
+
+    ranked = df.sort_values("risk_score", ascending=False)
+    print("Top 15 highest-risk cars:")
+    print(ranked[["car_id", "km_since_service", "avg_daily_km", "load_factor", "broke_down", "risk_score"]].head(15).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
